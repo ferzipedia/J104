@@ -468,15 +468,13 @@
 
       const exactGtin = inventory.find(x => x.gtin.toLowerCase() === q);
       if (exactGtin) {
-        const sameModel = exactGtin.modelo
-          ? inventory.filter(x => x.modelo.toLowerCase() === exactGtin.modelo.toLowerCase())
-          : [exactGtin];
-        const group = groupByModelo(sameModel)[0];
         lastModelGroups = null;
-        showSizesForModel(group, false);
+        el("matchesBar").style.display = "none";
+        el("btnBackModels").style.display = "none";
+        el("matchesBox").innerHTML = "";
         renderProductCard(exactGtin);
         pushHistory(exactGtin.gtin);
-        el("statusText").textContent = `Encontrado GTIN ${exactGtin.gtin} (${sameModel.length} tallas de ${exactGtin.modelo || "este modelo"}).`;
+        el("statusText").textContent = `Encontrado GTIN ${exactGtin.gtin} (${exactGtin.modelo || "Sin modelo"}).`;
         return;
       }
 
