@@ -93,8 +93,23 @@
       display: none;
     }
     .result-main { display: flex; flex-direction: column; gap: 10px; }
-    .result-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-    .denom { font-size: 1.2rem; font-weight: 700; margin: 0; }
+    .result-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .field-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+      margin: 0 0 2px;
+    }
+    .modelo-val {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--primary);
+      margin: 0 0 8px;
+      font-family: ui-monospace, monospace;
+    }
+    .denom { font-size: 1.15rem; font-weight: 700; margin: 0 0 6px; }
     .gtin { font-size: 0.9rem; color: var(--muted); font-family: ui-monospace, monospace; }
     .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .badge { padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 0.95rem; }
@@ -139,7 +154,7 @@
 
     <section class="card">
       <div class="search-row">
-        <input id="searchInput" type="text" placeholder="Escanea o escribe Código GTIN, talla o denominación..." autocomplete="off" autofocus />
+        <input id="searchInput" type="text" placeholder="Escanea o escribe GTIN, modelo, talla o descripción..." autocomplete="off" autofocus />
         <button id="btnClear">Limpiar</button>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -154,7 +169,10 @@
     <section class="card" id="resultCard" style="display:none;">
       <div class="result-main">
         <div class="result-top">
-          <div>
+          <div style="flex:1; min-width:220px;">
+            <p class="field-label">Modelo</p>
+            <p class="modelo-val" id="resModelo">—</p>
+            <p class="field-label">Descripción</p>
             <p class="denom" id="resDenom">—</p>
             <div class="gtin" id="resGtin">GTIN: —</div>
           </div>
@@ -175,7 +193,7 @@
 
   <script>
     const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz25eIpkryDdTE8koljs9RPDXm4dEXDwYqX3aGmZ74op2B0t8p3Hs7Ww2JRV8MsITk9fA/exec";
-    const STORAGE_CACHE_KEY = "inv_db_cache_v1";
+    const STORAGE_CACHE_KEY = "inv_db_cache_v2";
     const STORAGE_HIST_KEY = "inv_history_v1";
 
     let inventory = [];
@@ -210,7 +228,8 @@
     function normalizeItem(raw) {
       return {
         gtin: String(raw.gtin ?? raw.codigo_gtin ?? raw["Código GTIN"] ?? "").trim(),
-        denominacion: String(raw.denominacion ?? raw["Denominación"] ?? "").trim(),
+        modelo: String(raw.modelo ?? raw.generico ?? raw["Genérico"] ?? raw["Generico"] ?? "").trim(),
+        descripcion: String(raw.descripcion ?? raw.denominacion ?? raw["Denominación"] ?? raw["Denominacion"] ?? "").trim(),
         talla: String(raw.talla ?? raw["Talla"] ?? "").trim(),
         stock: Number(raw.stock ?? raw.stock_tienda ?? raw["Stock Tienda"] ?? 0)
       };
@@ -264,7 +283,8 @@
 
     function showProduct(item, matches = []) {
       el("resultCard").style.display = "block";
-      el("resDenom").textContent = item.denominacion || "Sin denominación";
+      el("resModelo").textContent = item.modelo || "—";
+      el("resDenom").textContent = item.descripcion || "Sin descripción";
       el("resGtin").textContent = `GTIN: ${item.gtin}`;
       el("resSize").textContent = `Talla: ${item.talla || "—"}`;
       const stockEl = el("resStock");
@@ -276,7 +296,7 @@
       matches.slice(0, 12).forEach((m) => {
         const div = document.createElement("div");
         div.className = "match-item";
-        div.innerHTML = `<div><strong>${m.denominacion}</strong><div class="gtin">GTIN: ${m.gtin} · Talla: ${m.talla || "—"}</div></div><span class="${stockBadgeClass(m.stock)}">${m.stock}</span>`;
+        div.innerHTML = `<div><strong>${m.descripcion}</strong><div class="gtin">Modelo: ${m.modelo || "—"} · GTIN: ${m.gtin} · Talla: ${m.talla || "—"}</div></div><span class="${stockBadgeClass(m.stock)}">${m.stock}</span>`;
         div.onclick = () => showProduct(m, matches);
         box.appendChild(div);
       });
@@ -311,7 +331,8 @@
       const exact = inventory.find(x => x.gtin.toLowerCase() === q);
       const matches = inventory.filter(x =>
         x.gtin.toLowerCase().includes(q) ||
-        x.denominacion.toLowerCase().includes(q) ||
+        x.modelo.toLowerCase().includes(q) ||
+        x.descripcion.toLowerCase().includes(q) ||
         x.talla.toLowerCase().includes(q)
       );
       if (exact) {
