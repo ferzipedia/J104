@@ -114,14 +114,30 @@
     .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .badge { padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 0.95rem; }
     .badge-size { background: #e0e7ff; color: #1e3a8a; }
+    .badge-count { background: #f3f4f6; color: #374151; font-size: 0.82rem; padding: 4px 10px; border-radius: 999px; font-weight: 700; }
     .stock-ok { background: var(--ok-bg); color: var(--ok-text); }
     .stock-warn { background: var(--warn-bg); color: var(--warn-text); }
     .stock-zero { background: var(--zero-bg); color: var(--zero-text); }
-    .matches-header {
+    .section-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
       margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .matches-header {
       font-size: 0.85rem;
       font-weight: 700;
       color: var(--muted);
+    }
+    .back-btn {
+      font-size: 0.82rem;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #eff6ff;
+      color: var(--primary);
+      border: 1px solid #bfdbfe;
     }
     .matches {
       margin-top: 8px;
@@ -141,8 +157,15 @@
       align-items: center;
       gap: 8px;
       cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
     }
-    .match-item:hover { background: #f9fafb; }
+    .match-item:hover { background: #f9fafb; border-color: #cbd5e1; }
+    .model-code {
+      font-family: ui-monospace, monospace;
+      color: var(--primary);
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
     .history-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .chip {
       font-size: 0.8rem;
@@ -168,7 +191,7 @@
 
     <section class="card">
       <div class="search-row">
-        <input id="searchInput" type="text" placeholder="Escribe al menos 5 caracteres (ej. 000LO-) o escanea GTIN..." autocomplete="off" autofocus />
+        <input id="searchInput" type="text" placeholder="Escribe al menos 5 caracteres (ej. A3410 o 000LO-) o escanea GTIN..." autocomplete="off" autofocus />
         <button id="btnClear">Limpiar</button>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -177,11 +200,11 @@
       </div>
       <div id="reader"></div>
       <div id="errorBanner" class="error-banner"></div>
-      <div id="statusText" class="status">Listo para buscar o escanear (mínimo 5 caracteres para listar coincidencias).</div>
+      <div id="statusText" class="status">Listo para buscar o escanear (mínimo 5 caracteres para listar modelos).</div>
     </section>
 
     <section class="card" id="resultCard" style="display:none;">
-      <div class="result-main">
+      <div class="result-main" id="productDetailBox">
         <div class="result-top">
           <div style="flex:1; min-width:220px;">
             <p class="field-label">Modelo</p>
@@ -196,7 +219,11 @@
           </div>
         </div>
       </div>
-      <div id="matchesHeader" class="matches-header" style="display:none;"></div>
+
+      <div class="section-bar" id="matchesBar" style="display:none;">
+        <div id="matchesHeader" class="matches-header"></div>
+        <button id="btnBackModels" class="back-btn" style="display:none;">← Ver modelos</button>
+      </div>
       <div id="matchesBox" class="matches"></div>
     </section>
 
@@ -215,6 +242,8 @@
     let inventory = [];
     let scanner = null;
     let isScanning = false;
+    let lastModelGroups = null;
+    let lastSearchQuery = "";
 
     const el = (id) => document.getElementById(id);
 
@@ -297,8 +326,17 @@
       return "badge stock-ok";
     }
 
+    function clearResults() {
+      el("resultCard").style.display = "none";
+      el("productDetailBox").style.display = "none";
+      el("matchesBar").style.display = "none";
+      el("btnBackModels").style.display = "none";
+      el("matchesBox").innerHTML = "";
+    }
+
     function renderProductCard(item) {
       el("resultCard").style.display = "block";
+      el("productDetailBox").style.display = "flex";
       el("resModelo").textContent = item.modelo || "—";
       el("resDenom").textContent = item.descripcion || "Sin descripción";
       el("resGtin").textContent = `GTIN: ${item.gtin}`;
@@ -308,32 +346,94 @@
       stockEl.textContent = `Stock Tienda: ${item.stock}`;
     }
 
-    function renderMatchesList(matches, query) {
-      const header = el("matchesHeader");
+    function groupByModelo(items) {
+      const map = new Map();
+      items.forEach((item) => {
+        const key = item.modelo || "Sin modelo";
+        if (!map.has(key)) {
+          map.set(key, {
+            modelo: key,
+            descripcion: item.descripcion || "Sin descripción",
+            items: [],
+            totalStock: 0
+          });
+        }
+        const g = map.get(key);
+        g.items.push(item);
+        g.totalStock += Number(item.stock || 0);
+      });
+      return Array.from(map.values()).sort((a, b) => a.modelo.localeCompare(b.modelo));
+    }
+
+    function renderModelSummary(groups, query) {
+      lastModelGroups = groups;
+      lastSearchQuery = query;
+
+      el("resultCard").style.display = "block";
+      el("productDetailBox").style.display = "none";
+      el("matchesBar").style.display = "flex";
+      el("btnBackModels").style.display = "none";
+      el("matchesHeader").textContent = `${groups.length} modelo${groups.length === 1 ? "" : "s"} diferente${groups.length === 1 ? "" : "s"} para "${query}"`;
+
       const box = el("matchesBox");
       box.innerHTML = "";
-
-      if (!matches.length) {
-        header.style.display = "none";
-        return;
-      }
-
-      header.style.display = "block";
-      header.textContent = `Coincidencias encontradas (${matches.length}) para "${query}"`;
-
       const frag = document.createDocumentFragment();
-      matches.forEach((m) => {
+
+      groups.forEach((g) => {
         const div = document.createElement("div");
         div.className = "match-item";
-        div.innerHTML = `<div><strong>${m.modelo || "Sin modelo"}</strong> · <span>${m.descripcion || "Sin descripción"}</span><div class="gtin">GTIN: ${m.gtin} · Talla: ${m.talla || "—"}</div></div><span class="${stockBadgeClass(m.stock)}">${m.stock}</span>`;
+        div.innerHTML = `
+          <div>
+            <div class="model-code">${g.modelo}</div>
+            <div class="gtin">${g.descripcion} · ${g.items.length} talla${g.items.length === 1 ? "" : "s"}</div>
+          </div>
+          <div class="badges">
+            <span class="${stockBadgeClass(g.totalStock)}">Total: ${g.totalStock}</span>
+          </div>
+        `;
+        div.onclick = () => showSizesForModel(g, true);
+        frag.appendChild(div);
+      });
+
+      box.appendChild(frag);
+      el("statusText").textContent = `Se encontraron ${groups.length} variaciones de modelo. Toca una para ver sus tallas.`;
+    }
+
+    function showSizesForModel(group, showBack = false) {
+      const sorted = [...group.items].sort((a, b) =>
+        a.talla.localeCompare(b.talla, undefined, { numeric: true, sensitivity: "base" })
+      );
+
+      el("resultCard").style.display = "block";
+      el("productDetailBox").style.display = "none";
+      el("matchesBar").style.display = "flex";
+      el("btnBackModels").style.display = (showBack && lastModelGroups && lastModelGroups.length > 1) ? "inline-block" : "none";
+      el("matchesHeader").textContent = `Tallas de ${group.modelo} (${sorted.length} registro${sorted.length === 1 ? "" : "s"} · Stock total: ${group.totalStock})`;
+
+      const box = el("matchesBox");
+      box.innerHTML = "";
+      const frag = document.createDocumentFragment();
+
+      sorted.forEach((m) => {
+        const div = document.createElement("div");
+        div.className = "match-item";
+        div.innerHTML = `
+          <div>
+            <strong>Talla: ${m.talla || "—"}</strong>
+            <div class="gtin">GTIN: ${m.gtin} · ${m.descripcion || "Sin descripción"}</div>
+          </div>
+          <span class="${stockBadgeClass(m.stock)}">${m.stock}</span>
+        `;
         div.onclick = () => {
           renderProductCard(m);
           pushHistory(m.gtin);
-          el("statusText").textContent = `Seleccionado GTIN ${m.gtin} (${matches.length} coincidencias en lista).`;
+          el("statusText").textContent = `Seleccionado GTIN ${m.gtin} (${group.modelo}).`;
         };
         frag.appendChild(div);
       });
+
       box.appendChild(frag);
+      el("statusText").textContent = `Mostrando ${sorted.length} tallas de ${group.modelo}. Toca una para ver el detalle.`;
     }
 
     function pushHistory(gtin) {
@@ -361,29 +461,27 @@
       const q = rawQuery.toLowerCase();
 
       if (!q) {
-        el("resultCard").style.display = "none";
-        el("matchesBox").innerHTML = "";
-        el("matchesHeader").style.display = "none";
-        el("statusText").textContent = `Listo para buscar o escanear (mínimo ${MIN_QUERY_LENGTH} caracteres para listar coincidencias).`;
+        clearResults();
+        el("statusText").textContent = `Listo para buscar o escanear (mínimo ${MIN_QUERY_LENGTH} caracteres para listar modelos).`;
         return;
       }
 
       const exactGtin = inventory.find(x => x.gtin.toLowerCase() === q);
       if (exactGtin) {
-        renderProductCard(exactGtin);
         const sameModel = exactGtin.modelo
           ? inventory.filter(x => x.modelo.toLowerCase() === exactGtin.modelo.toLowerCase())
           : [exactGtin];
-        renderMatchesList(sameModel, exactGtin.modelo || exactGtin.gtin);
+        const group = groupByModelo(sameModel)[0];
+        lastModelGroups = null;
+        showSizesForModel(group, false);
+        renderProductCard(exactGtin);
         pushHistory(exactGtin.gtin);
-        el("statusText").textContent = `Encontrado GTIN ${exactGtin.gtin} (${sameModel.length} variantes del modelo).`;
+        el("statusText").textContent = `Encontrado GTIN ${exactGtin.gtin} (${sameModel.length} tallas de ${exactGtin.modelo || "este modelo"}).`;
         return;
       }
 
       if (!fromScan && rawQuery.length < MIN_QUERY_LENGTH) {
-        el("resultCard").style.display = "none";
-        el("matchesBox").innerHTML = "";
-        el("matchesHeader").style.display = "none";
+        clearResults();
         el("statusText").textContent = `Escribe al menos ${MIN_QUERY_LENGTH} caracteres para mostrar coincidencias (${rawQuery.length}/${MIN_QUERY_LENGTH}).`;
         return;
       }
@@ -402,15 +500,18 @@
             x.gtin.toLowerCase().includes(q)
           );
 
-      if (matches.length > 0) {
-        renderProductCard(matches[0]);
-        renderMatchesList(matches, rawQuery);
-        el("statusText").textContent = `${matches.length} coincidencias encontradas para "${rawQuery}".`;
-      } else {
-        el("resultCard").style.display = "none";
-        el("matchesBox").innerHTML = "";
-        el("matchesHeader").style.display = "none";
+      if (matches.length === 0) {
+        clearResults();
         el("statusText").textContent = `Sin resultados para "${rawQuery}".`;
+        return;
+      }
+
+      const groups = groupByModelo(matches);
+      if (groups.length === 1) {
+        lastModelGroups = groups;
+        showSizesForModel(groups[0], false);
+      } else {
+        renderModelSummary(groups, rawQuery);
       }
     }
 
@@ -450,12 +551,15 @@
     }
 
     el("searchInput").addEventListener("input", (e) => runSearch(e.target.value));
+    el("btnBackModels").addEventListener("click", () => {
+      if (lastModelGroups) {
+        renderModelSummary(lastModelGroups, lastSearchQuery);
+      }
+    });
     el("btnClear").addEventListener("click", () => {
       el("searchInput").value = "";
-      el("resultCard").style.display = "none";
-      el("matchesBox").innerHTML = "";
-      el("matchesHeader").style.display = "none";
-      el("statusText").textContent = `Listo para buscar o escanear (mínimo ${MIN_QUERY_LENGTH} caracteres para listar coincidencias).`;
+      clearResults();
+      el("statusText").textContent = `Listo para buscar o escanear (mínimo ${MIN_QUERY_LENGTH} caracteres para listar modelos).`;
       el("searchInput").focus();
     });
     el("btnRefresh").addEventListener("click", () => fetchInventory());
