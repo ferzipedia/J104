@@ -268,6 +268,25 @@
       color: #075985;
       font-weight: 700;
     }
+    .history-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-clear-hist {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: #f3f4f6;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .btn-clear-hist:hover:not(:disabled) {
+      background: #fee2e2;
+      color: #991b1b;
+      border-color: #fecaca;
+    }
     .history-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .chip {
       font-size: 0.8rem;
@@ -369,7 +388,10 @@
     </section>
 
     <section class="card">
-      <strong>Consultas recientes</strong>
+      <div class="history-header">
+        <strong>Consultas recientes</strong>
+        <button id="btnClearHistory" class="btn-clear-hist" type="button" style="display:none;">Limpiar</button>
+      </div>
       <div id="historyBox" class="history-list"></div>
     </section>
   </div>
@@ -785,7 +807,9 @@
     function renderHistory() {
       const hist = JSON.parse(localStorage.getItem(STORAGE_HIST_KEY) || "[]");
       const box = el("historyBox");
+      const clearBtn = el("btnClearHistory");
       box.innerHTML = "";
+      clearBtn.style.display = hist.length > 0 ? "inline-block" : "none";
       hist.forEach((gtin) => {
         const btn = document.createElement("button");
         btn.className = "chip";
@@ -963,6 +987,10 @@
       clearResults();
       el("statusText").textContent = `Listo para buscar o escanear (mínimo ${MIN_QUERY_LENGTH} caracteres para listar modelos).`;
       el("searchInput").focus();
+    });
+    el("btnClearHistory").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_HIST_KEY);
+      renderHistory();
     });
     el("btnRefresh").addEventListener("click", () => fetchInventory());
     el("btnScan").addEventListener("click", startScanner);
