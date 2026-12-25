@@ -368,16 +368,45 @@
       };
     }
 
+    function populateSizeOptions(selectedGender) {
+      const sizeSel = el("selectSize");
+      const prevSize = sizeSel.value;
+
+      if (!selectedGender) {
+        sizeSel.innerHTML = `<option value="">Primero selecciona género...</option>`;
+        sizeSel.value = "";
+        sizeSel.disabled = true;
+        return;
+      }
+
+      const filtered = inventory.filter(x =>
+        x.genero.toLowerCase() === selectedGender.toLowerCase()
+      );
+      const sizes = [...new Set(filtered.map(x => x.talla).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+
+      sizeSel.disabled = false;
+      sizeSel.innerHTML = `<option value="">Selecciona talla...</option>`;
+      sizes.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s;
+        opt.textContent = s;
+        sizeSel.appendChild(opt);
+      });
+
+      if (sizes.includes(prevSize)) {
+        sizeSel.value = prevSize;
+      } else {
+        sizeSel.value = "";
+      }
+    }
+
     function populateFilterOptions() {
       const genderSel = el("selectGender");
-      const sizeSel = el("selectSize");
       const prevGender = genderSel.value;
-      const prevSize = sizeSel.value;
 
       const genders = [...new Set(inventory.map(x => x.genero).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }));
-      const sizes = [...new Set(inventory.map(x => x.talla).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 
       genderSel.innerHTML = `<option value="">Selecciona género...</option>`;
       genders.forEach(g => {
@@ -387,16 +416,13 @@
         genderSel.appendChild(opt);
       });
 
-      sizeSel.innerHTML = `<option value="">Selecciona talla...</option>`;
-      sizes.forEach(s => {
-        const opt = document.createElement("option");
-        opt.value = s;
-        opt.textContent = s;
-        sizeSel.appendChild(opt);
-      });
+      if (genders.includes(prevGender)) {
+        genderSel.value = prevGender;
+      } else {
+        genderSel.value = "";
+      }
 
-      if (genders.includes(prevGender)) genderSel.value = prevGender;
-      if (sizes.includes(prevSize)) sizeSel.value = prevSize;
+      populateSizeOptions(genderSel.value);
     }
 
     function renderInventoryMeta(updatedAt, count, sourceLabel) {
@@ -730,11 +756,14 @@
     el("tabFilter").addEventListener("click", () => switchMode("filter"));
     el("searchInput").addEventListener("input", (e) => runSearch(e.target.value));
     el("btnFilterSearch").addEventListener("click", runFilterSearch);
-    el("selectGender").addEventListener("change", () => { el("filterWarn").style.display = "none"; });
+    el("selectGender").addEventListener("change", () => {
+      el("filterWarn").style.display = "none";
+      populateSizeOptions(el("selectGender").value);
+    });
     el("selectSize").addEventListener("change", () => { el("filterWarn").style.display = "none"; });
     el("btnFilterClear").addEventListener("click", () => {
       el("selectGender").value = "";
-      el("selectSize").value = "";
+      populateSizeOptions("");
       el("filterWarn").style.display = "none";
       clearResults();
       el("statusText").textContent = "Selecciona género y talla (ambos obligatorios) para listar los modelos.";
