@@ -368,6 +368,14 @@
       };
     }
 
+    function isBolsa(item) {
+      const text = `${item.descripcion} ${item.modelo} ${item.genero}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      return text.includes("bolsa");
+    }
+
     function populateSizeOptions(selectedGender) {
       const sizeSel = el("selectSize");
       const prevSize = sizeSel.value;
@@ -380,7 +388,8 @@
       }
 
       const filtered = inventory.filter(x =>
-        x.genero.toLowerCase() === selectedGender.toLowerCase()
+        x.genero.toLowerCase() === selectedGender.toLowerCase() &&
+        x.stock > 0
       );
       const sizes = [...new Set(filtered.map(x => x.talla).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
@@ -437,7 +446,7 @@
       try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_CACHE_KEY) || "null");
         if (raw && Array.isArray(raw.items)) {
-          inventory = raw.items.map(normalizeItem);
+          inventory = raw.items.map(normalizeItem).filter(x => x.gtin && !isBolsa(x));
           populateFilterOptions();
           renderInventoryMeta(raw.updatedAt, inventory.length, "caché");
           return true;
@@ -454,7 +463,7 @@
         const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const items = (data.items || []).map(normalizeItem).filter(x => x.gtin);
+        const items = (data.items || []).map(normalizeItem).filter(x => x.gtin && !isBolsa(x));
         inventory = items;
         populateFilterOptions();
         const updatedAt = data.updatedAt || new Date().toLocaleString();
@@ -648,14 +657,14 @@
         x.gtin.toLowerCase().startsWith(q)
       );
 
-      const matches = prefixMatches.length > 0
+      const matches = (prefixMatches.length > 0
         ? prefixMatches
         : inventory.filter(x =>
             x.modelo.toLowerCase().includes(q) ||
             x.descripcion.toLowerCase().includes(q) ||
             x.talla.toLowerCase().includes(q) ||
             x.gtin.toLowerCase().includes(q)
-          );
+          )).filter(x => x.stock > 0);
 
       if (matches.length === 0) {
         clearResults();
@@ -687,7 +696,8 @@
       warn.style.display = "none";
       const matches = inventory.filter(x =>
         x.genero.toLowerCase() === gender.toLowerCase() &&
-        x.talla.toLowerCase() === size.toLowerCase()
+        x.talla.toLowerCase() === size.toLowerCase() &&
+        x.stock > 0
       );
 
       if (matches.length === 0) {
