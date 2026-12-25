@@ -117,7 +117,21 @@
     .stock-ok { background: var(--ok-bg); color: var(--ok-text); }
     .stock-warn { background: var(--warn-bg); color: var(--warn-text); }
     .stock-zero { background: var(--zero-bg); color: var(--zero-text); }
-    .matches { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .matches-header {
+      margin-top: 12px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .matches {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 460px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
     .match-item {
       border: 1px solid var(--border);
       border-radius: 10px;
@@ -154,7 +168,7 @@
 
     <section class="card">
       <div class="search-row">
-        <input id="searchInput" type="text" placeholder="Escanea o escribe GTIN, modelo, talla o descripción..." autocomplete="off" autofocus />
+        <input id="searchInput" type="text" placeholder="Escribe al menos 5 caracteres (ej. 000LO-) o escanea GTIN..." autocomplete="off" autofocus />
         <button id="btnClear">Limpiar</button>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -163,7 +177,7 @@
       </div>
       <div id="reader"></div>
       <div id="errorBanner" class="error-banner"></div>
-      <div id="statusText" class="status">Listo para buscar o escanear.</div>
+      <div id="statusText" class="status">Listo para buscar o escanear (mínimo 5 caracteres para listar coincidencias).</div>
     </section>
 
     <section class="card" id="resultCard" style="display:none;">
@@ -182,6 +196,7 @@
           </div>
         </div>
       </div>
+      <div id="matchesHeader" class="matches-header" style="display:none;"></div>
       <div id="matchesBox" class="matches"></div>
     </section>
 
@@ -193,8 +208,9 @@
 
   <script>
     const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz25eIpkryDdTE8koljs9RPDXm4dEXDwYqX3aGmZ74op2B0t8p3Hs7Ww2JRV8MsITk9fA/exec";
-    const STORAGE_CACHE_KEY = "inv_db_cache_v2";
+    const STORAGE_CACHE_KEY = "inv_db_cache_v3";
     const STORAGE_HIST_KEY = "inv_history_v1";
+    const MIN_QUERY_LENGTH = 5;
 
     let inventory = [];
     let scanner = null;
@@ -268,7 +284,7 @@
         const updatedAt = data.updatedAt || new Date().toLocaleString();
         saveCache(items, updatedAt);
         renderInventoryMeta(updatedAt, items.length, "en línea");
-        el("statusText").textContent = `Inventario sincronizado (${items.length} productos).`;
+        el("statusText").textContent = `Inventario sincronizado (${items.length} productos). Escribe al menos ${MIN_QUERY_LENGTH} caracteres para listar.`;
       } catch (err) {
         const hadCache = loadCache();
         showError(`No se pudo actualizar desde Apps Script (${err.message}). ${hadCache ? "Usando última caché guardada." : "Verifica que el acceso sea 'Cualquier persona' o abre fuera de un iframe restringido."}`);
@@ -281,7 +297,7 @@
       return "badge stock-ok";
     }
 
-    function showProduct(item, matches = []) {
+    function renderProductCard(item) {
       el("resultCard").style.display = "block";
       el("resModelo").textContent = item.modelo || "—";
       el("resDenom").textContent = item.descripcion || "Sin descripción";
@@ -290,16 +306,34 @@
       const stockEl = el("resStock");
       stockEl.className = stockBadgeClass(item.stock);
       stockEl.textContent = `Stock Tienda: ${item.stock}`;
+    }
 
+    function renderMatchesList(matches, query) {
+      const header = el("matchesHeader");
       const box = el("matchesBox");
       box.innerHTML = "";
-      matches.slice(0, 12).forEach((m) => {
+
+      if (!matches.length) {
+        header.style.display = "none";
+        return;
+      }
+
+      header.style.display = "block";
+      header.textContent = `Coincidencias encontradas (${matches.length}) para "${query}"`;
+
+      const frag = document.createDocumentFragment();
+      matches.forEach((m) => {
         const div = document.createElement("div");
         div.className = "match-item";
-        div.innerHTML = `<div><strong>${m.descripcion}</strong><div class="gtin">Modelo: ${m.modelo || "—"} · GTIN: ${m.gtin} · Talla: ${m.talla || "—"}</div></div><span class="${stockBadgeClass(m.stock)}">${m.stock}</span>`;
-        div.onclick = () => showProduct(m, matches);
-        box.appendChild(div);
+        div.innerHTML = `<div><strong>${m.modelo || "Sin modelo"}</strong> · <span>${m.descripcion || "Sin descripción"}</span><div class="gtin">GTIN: ${m.gtin} · Talla: ${m.talla || "—"}</div></div><span class="${stockBadgeClass(m.stock)}">${m.stock}</span>`;
+        div.onclick = () => {
+          renderProductCard(m);
+          pushHistory(m.gtin);
+          el("statusText").textContent = `Seleccionado GTIN ${m.gtin} (${matches.length} coincidencias en lista).`;
+        };
+        frag.appendChild(div);
       });
+      box.appendChild(frag);
     }
 
     function pushHistory(gtin) {
@@ -322,29 +356,61 @@
       });
     }
 
-    function runSearch(query) {
-      const q = String(query || "").trim().toLowerCase();
+    function runSearch(query, { fromScan = false } = {}) {
+      const rawQuery = String(query || "").trim();
+      const q = rawQuery.toLowerCase();
+
       if (!q) {
         el("resultCard").style.display = "none";
+        el("matchesBox").innerHTML = "";
+        el("matchesHeader").style.display = "none";
+        el("statusText").textContent = `Listo para buscar o escanear (mínimo ${MIN_QUERY_LENGTH} caracteres para listar coincidencias).`;
         return;
       }
-      const exact = inventory.find(x => x.gtin.toLowerCase() === q);
-      const matches = inventory.filter(x =>
-        x.gtin.toLowerCase().includes(q) ||
-        x.modelo.toLowerCase().includes(q) ||
-        x.descripcion.toLowerCase().includes(q) ||
-        x.talla.toLowerCase().includes(q)
+
+      const exactGtin = inventory.find(x => x.gtin.toLowerCase() === q);
+      if (exactGtin) {
+        renderProductCard(exactGtin);
+        const sameModel = exactGtin.modelo
+          ? inventory.filter(x => x.modelo.toLowerCase() === exactGtin.modelo.toLowerCase())
+          : [exactGtin];
+        renderMatchesList(sameModel, exactGtin.modelo || exactGtin.gtin);
+        pushHistory(exactGtin.gtin);
+        el("statusText").textContent = `Encontrado GTIN ${exactGtin.gtin} (${sameModel.length} variantes del modelo).`;
+        return;
+      }
+
+      if (!fromScan && rawQuery.length < MIN_QUERY_LENGTH) {
+        el("resultCard").style.display = "none";
+        el("matchesBox").innerHTML = "";
+        el("matchesHeader").style.display = "none";
+        el("statusText").textContent = `Escribe al menos ${MIN_QUERY_LENGTH} caracteres para mostrar coincidencias (${rawQuery.length}/${MIN_QUERY_LENGTH}).`;
+        return;
+      }
+
+      const prefixMatches = inventory.filter(x =>
+        x.modelo.toLowerCase().startsWith(q) ||
+        x.gtin.toLowerCase().startsWith(q)
       );
-      if (exact) {
-        showProduct(exact, matches);
-        pushHistory(exact.gtin);
-        el("statusText").textContent = `Encontrado GTIN ${exact.gtin}.`;
-      } else if (matches.length > 0) {
-        showProduct(matches[0], matches);
-        el("statusText").textContent = `${matches.length} coincidencias encontradas.`;
+
+      const matches = prefixMatches.length > 0
+        ? prefixMatches
+        : inventory.filter(x =>
+            x.modelo.toLowerCase().includes(q) ||
+            x.descripcion.toLowerCase().includes(q) ||
+            x.talla.toLowerCase().includes(q) ||
+            x.gtin.toLowerCase().includes(q)
+          );
+
+      if (matches.length > 0) {
+        renderProductCard(matches[0]);
+        renderMatchesList(matches, rawQuery);
+        el("statusText").textContent = `${matches.length} coincidencias encontradas para "${rawQuery}".`;
       } else {
         el("resultCard").style.display = "none";
-        el("statusText").textContent = `Sin resultados para "${query}".`;
+        el("matchesBox").innerHTML = "";
+        el("matchesHeader").style.display = "none";
+        el("statusText").textContent = `Sin resultados para "${rawQuery}".`;
       }
     }
 
@@ -360,7 +426,7 @@
           (decodedText) => {
             beep();
             el("searchInput").value = decodedText;
-            runSearch(decodedText);
+            runSearch(decodedText, { fromScan: true });
             stopScanner();
           },
           () => {}
@@ -387,6 +453,9 @@
     el("btnClear").addEventListener("click", () => {
       el("searchInput").value = "";
       el("resultCard").style.display = "none";
+      el("matchesBox").innerHTML = "";
+      el("matchesHeader").style.display = "none";
+      el("statusText").textContent = `Listo para buscar o escanear (mínimo ${MIN_QUERY_LENGTH} caracteres para listar coincidencias).`;
       el("searchInput").focus();
     });
     el("btnRefresh").addEventListener("click", () => fetchInventory());
@@ -399,4 +468,3 @@
   </script>
 </body>
 </html>
-
