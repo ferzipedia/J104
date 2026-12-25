@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Consultor de Inventario GTIN — Levi's DB</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -165,6 +166,29 @@
     }
     .denom { font-size: 1.15rem; font-weight: 700; margin: 0 0 6px; }
     .gtin { font-size: 0.9rem; color: var(--muted); font-family: ui-monospace, monospace; }
+    .barcode-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      background: #fafafa;
+      display: none;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+    .barcode-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .barcode-note {
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+    #barcodeSvg { max-width: 100%; height: auto; }
     .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .badge { padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 0.95rem; }
     .badge-size { background: #e0e7ff; color: #1e3a8a; }
@@ -322,6 +346,11 @@
             <p class="field-label">Descripción</p>
             <p class="denom" id="resDenom">—</p>
             <div class="gtin" id="resGtin">GTIN: —</div>
+            <div class="barcode-box" id="barcodeBox">
+              <span class="barcode-label" id="barcodeFormatLabel">Código de barras</span>
+              <svg id="barcodeSvg"></svg>
+              <span class="barcode-note" id="barcodeNote"></span>
+            </div>
           </div>
           <div class="badges">
             <span class="badge badge-type" id="resType" style="display:none;">—</span>
@@ -541,6 +570,89 @@
       const stockEl = el("resStock");
       stockEl.className = stockBadgeClass(item.stock);
       stockEl.textContent = `Stock Tienda: ${item.stock}`;
+      renderBarcodeForGtin(item.gtin);
+    }
+
+    function computeUpcCheckDigit(digits11) {
+      let sum = 0;
+      for (let i = 0; i < digits11.length; i++) {
+        const n = Number(digits11[i]);
+        sum += (i % 2 === 0) ? n * 3 : n;
+      }
+      return String((10 - (sum % 10)) % 10);
+    }
+
+    function renderBarcodeForGtin(rawGtin) {
+      const box = el("barcodeBox");
+      const svg = el("barcodeSvg");
+      const labelEl = el("barcodeFormatLabel");
+      const noteEl = el("barcodeNote");
+      const digits = String(rawGtin || "").replace(/\D/g, "");
+
+      if (!digits || typeof JsBarcode === "undefined") {
+        box.style.display = "none";
+        return;
+      }
+
+      let valueToEncode = digits;
+      let format = "CODE128";
+      let labelText = "Código de barras (CODE128)";
+      let noteText = "";
+
+      if (digits.length === 12) {
+        format = "UPC";
+        labelText = "Código de barras UPC-A";
+      } else if (digits.length === 11) {
+        valueToEncode = digits + computeUpcCheckDigit(digits);
+        format = "UPC";
+        labelText = "Código de barras UPC-A";
+        noteText = "Dígito verificador UPC calculado automáticamente.";
+      } else if (digits.length === 13) {
+        format = "EAN13";
+        labelText = "Código de barras EAN-13";
+      } else if (digits.length === 14 && digits.startsWith("0")) {
+        const candidate12 = digits.slice(1, 13);
+        if (computeUpcCheckDigit(candidate12.slice(0, 11)) === candidate12[11]) {
+          valueToEncode = candidate12;
+          format = "UPC";
+          labelText = "Código de barras UPC-A (desde GTIN-14)";
+        } else {
+          format = "CODE128";
+          labelText = "Código de barras GTIN-14 (CODE128)";
+        }
+      }
+
+      try {
+        JsBarcode(svg, valueToEncode, {
+          format,
+          width: 2,
+          height: 64,
+          displayValue: true,
+          fontSize: 14,
+          margin: 6
+        });
+        labelEl.textContent = labelText;
+        noteEl.textContent = noteText;
+        noteEl.style.display = noteText ? "block" : "none";
+        box.style.display = "flex";
+      } catch (_) {
+        try {
+          JsBarcode(svg, digits, {
+            format: "CODE128",
+            width: 2,
+            height: 64,
+            displayValue: true,
+            fontSize: 14,
+            margin: 6
+          });
+          labelEl.textContent = "Código de barras (CODE128)";
+          noteEl.textContent = "El GTIN no cumplió validación estricta UPC/EAN; se usó CODE128.";
+          noteEl.style.display = "block";
+          box.style.display = "flex";
+        } catch (__) {
+          box.style.display = "none";
+        }
+      }
     }
 
     function groupByModelo(items) {
