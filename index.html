@@ -711,7 +711,20 @@
             <span class="${stockBadgeClass(g.totalStock)}">Total: ${g.totalStock}</span>
           </div>
         `;
-        div.onclick = () => showSizesForModel(g, true);
+        div.onclick = () => {
+          if (highlightType && g.items.length > 0) {
+            const targetItem = g.items[0];
+            el("matchesBar").style.display = "flex";
+            el("matchesHeader").textContent = `Detalle de ${g.modelo} · ${query}`;
+            el("btnBackModels").style.display = "inline-block";
+            el("matchesBox").innerHTML = "";
+            renderProductCard(targetItem);
+            pushHistory(targetItem.gtin);
+            el("statusText").textContent = `Seleccionado GTIN ${targetItem.gtin} (${g.modelo}).`;
+          } else {
+            showSizesForModel(g, true);
+          }
+        };
         frag.appendChild(div);
       });
 
