@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Consultor de Inventario GTIN — Levi's DB</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --border: #e5e7eb;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --warn-bg: #fef9c3;
+      --warn-text: #854d0e;
+      --zero-bg: #fee2e2;
+      --zero-text: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .app { max-width: 720px; margin: 0 auto; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .brand h1 { margin: 0; font-size: 1.1rem; }
+    .brand p { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
+    .actions { display: flex; gap: 8px; }
+    button {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    button.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    button.primary:hover { background: var(--primary-hover); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    input[type="text"], input[type="url"] {
+      flex: 1;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 1rem;
+    }
+    #reader {
+      width: 100%;
+      margin-top: 10px;
+      border-radius: 12px;
+      overflow: hidden;
+      display: none;
+    }
+    .status { font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+    .error-banner {
+      background: var(--zero-bg);
+      color: var(--zero-text);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      margin-top: 10px;
+      display: none;
+    }
+    .result-main { display: flex; flex-direction: column; gap: 10px; }
+    .result-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .denom { font-size: 1.2rem; font-weight: 700; margin: 0; }
+    .gtin { font-size: 0.9rem; color: var(--muted); font-family: ui-monospace, monospace; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .badge { padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 0.95rem; }
+    .badge-size { background: #e0e7ff; color: #1e3a8a; }
+    .stock-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .stock-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .stock-zero { background: var(--zero-bg); color: var(--zero-text); }
+    .matches { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .match-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .match-item:hover { background: #f9fafb; }
+    .history-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .chip {
+      font-size: 0.8rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #f3f4f6;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      max-width: 460px;
+      width: calc(100% - 24px);
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>Inventario Tienda</h1>
+        <p id="metaStatus">Cargando base de datos...</p>
+      </div>
+      <div class="actions">
+        <button id="btnRefresh" title="Actualizar desde Google Sheets">Actualizar</button>
+        <button id="btnSettings" title="Configurar URL">Ajustes</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="search-row">
+        <input id="searchInput" type="text" placeholder="Escanea o escribe Código GTIN, talla o denominación..." autocomplete="off" autofocus />
+        <button id="btnClear">Limpiar</button>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="primary" id="btnScan">Escanear Código de Barra</button>
+        <button id="btnStopScan" style="display:none;">Detener Cámara</button>
+      </div>
+      <div id="reader"></div>
+      <div id="errorBanner" class="error-banner"></div>
+      <div id="statusText" class="status">Listo para buscar o escanear.</div>
+    </section>
+
+    <section class="card" id="resultCard" style="display:none;">
+      <div class="result-main">
+        <div class="result-top">
+          <div>
+            <p class="denom" id="resDenom">—</p>
+            <div class="gtin" id="resGtin">GTIN: —</div>
+          </div>
+          <div class="badges">
+            <span class="badge badge-size" id="resSize">Talla: —</span>
+            <span class="badge" id="resStock">Stock: 0</span>
+          </div>
+        </div>
+      </div>
+      <div id="matchesBox" class="matches"></div>
+    </section>
+
+    <section class="card">
+      <strong>Consultas recientes</strong>
+      <div id="historyBox" class="history-list"></div>
+    </section>
+  </div>
+
+  <dialog id="settingsDialog">
+    <h3 style="margin-top:0;">Configurar Google Apps Script</h3>
+    <label for="scriptUrlInput" style="display:block;font-size:0.85rem;margin-bottom:6px;">URL de la Web App (termina en /exec)</label>
+    <input id="scriptUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+    <div class="modal-actions">
+      <button id="btnDemo">Cargar Ejemplo</button>
+      <button id="btnCloseDialog">Cerrar</button>
+      <button class="primary" id="btnSaveUrl">Guardar y Probar</button>
+    </div>
+  </dialog>
+
+  <script>
+    const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz25eIpkryDdTE8koljs9RPDXm4dEXDwYqX3aGmZ74op2B0t8p3Hs7Ww2JRV8MsITk9fA/exec";
+    const STORAGE_URL_KEY = "inv_apps_script_url_v1";
+    const STORAGE_CACHE_KEY = "inv_db_cache_v1";
+    const STORAGE_HIST_KEY = "inv_history_v1";
+
+    const SAMPLE_ITEMS = [
+      { gtin: "197868749018", denominacion: "555™ RELAXED STRAIGHT WELCOME TO THE...", talla: "31", stock: 6 },
+      { gtin: "198114208792", denominacion: "VINTAGE BW GRAPHIC TEE VINTAGE CHIC...", talla: "L", stock: 11 },
+      { gtin: "198402520865", denominacion: "BRIDGET SS TEE WHITE +", talla: "XS", stock: 10 },
+      { gtin: "198402461502", denominacion: "SONNY CAMP SHIRT BRASS ORGAN", talla: "L", stock: 0 }
+    ];
+
+    let inventory = [];
+    let scanner = null;
+    let isScanning = false;
+
+    const el = (id) => document.getElementById(id);
+
+    function getScriptUrl() {
+      return (localStorage.getItem(STORAGE_URL_KEY) || DEFAULT_APPS_SCRIPT_URL || "").trim();
+    }
+
+    function showError(msg) {
+      const box = el("errorBanner");
+      if (!msg) {
+        box.style.display = "none";
+        box.textContent = "";
+        return;
+      }
+      box.style.display = "block";
+      box.textContent = msg;
+    }
+
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = 880;
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 110);
+      } catch (_) {}
+    }
+
+    function normalizeItem(raw) {
+      return {
+        gtin: String(raw.gtin ?? raw.codigo_gtin ?? raw["Código GTIN"] ?? "").trim(),
+        denominacion: String(raw.denominacion ?? raw["Denominación"] ?? "").trim(),
+        talla: String(raw.talla ?? raw["Talla"] ?? "").trim(),
+        stock: Number(raw.stock ?? raw.stock_tienda ?? raw["Stock Tienda"] ?? 0)
+      };
+    }
+
+    function renderInventoryMeta(updatedAt, count, sourceLabel) {
+      el("metaStatus").textContent = `${count} SKUs · Actualizado: ${updatedAt || "—"} (${sourceLabel})`;
+    }
+
+    function saveCache(items, updatedAt) {
+      localStorage.setItem(STORAGE_CACHE_KEY, JSON.stringify({ items, updatedAt }));
+    }
+
+    function loadCache() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_CACHE_KEY) || "null");
+        if (raw && Array.isArray(raw.items)) {
+          inventory = raw.items.map(normalizeItem);
+          renderInventoryMeta(raw.updatedAt, inventory.length, "caché");
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    async function fetchInventory(force = false) {
+      const url = getScriptUrl();
+      if (!url) {
+        if (!loadCache()) {
+          inventory = SAMPLE_ITEMS;
+          renderInventoryMeta("Demo", inventory.length, "ejemplo");
+        }
+        return;
+      }
+      showError("");
+      el("statusText").textContent = "Sincronizando inventario desde Google Sheets...";
+      try {
+        const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const items = (data.items || []).map(normalizeItem).filter(x => x.gtin);
+        inventory = items;
+        const updatedAt = data.updatedAt || new Date().toLocaleString();
+        saveCache(items, updatedAt);
+        renderInventoryMeta(updatedAt, items.length, "en línea");
+        el("statusText").textContent = `Inventario sincronizado (${items.length} productos).`;
+      } catch (err) {
+        const hadCache = loadCache();
+        showError(`No se pudo actualizar desde Apps Script (${err.message}). ${hadCache ? "Usando última caché guardada." : "Verifica que el acceso sea 'Cualquier persona' o abre fuera de un iframe restringido."}`);
+      }
+    }
+
+    function stockBadgeClass(stock) {
+      if (stock <= 0) return "badge stock-zero";
+      if (stock < 5) return "badge stock-warn";
+      return "badge stock-ok";
+    }
+
+    function showProduct(item, matches = []) {
+      el("resultCard").style.display = "block";
+      el("resDenom").textContent = item.denominacion || "Sin denominación";
+      el("resGtin").textContent = `GTIN: ${item.gtin}`;
+      el("resSize").textContent = `Talla: ${item.talla || "—"}`;
+      const stockEl = el("resStock");
+      stockEl.className = stockBadgeClass(item.stock);
+      stockEl.textContent = `Stock Tienda: ${item.stock}`;
+
+      const box = el("matchesBox");
+      box.innerHTML = "";
+      matches.slice(0, 12).forEach((m) => {
+        const div = document.createElement("div");
+        div.className = "match-item";
+        div.innerHTML = `<div><strong>${m.denominacion}</strong><div class="gtin">GTIN: ${m.gtin} · Talla: ${m.talla || "—"}</div></div><span class="${stockBadgeClass(m.stock)}">${m.stock}</span>`;
+        div.onclick = () => showProduct(m, matches);
+        box.appendChild(div);
+      });
+    }
+
+    function pushHistory(gtin) {
+      const hist = JSON.parse(localStorage.getItem(STORAGE_HIST_KEY) || "[]").filter(x => x !== gtin);
+      hist.unshift(gtin);
+      localStorage.setItem(STORAGE_HIST_KEY, JSON.stringify(hist.slice(0, 6)));
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const hist = JSON.parse(localStorage.getItem(STORAGE_HIST_KEY) || "[]");
+      const box = el("historyBox");
+      box.innerHTML = "";
+      hist.forEach((gtin) => {
+        const btn = document.createElement("button");
+        btn.className = "chip";
+        btn.textContent = gtin;
+        btn.onclick = () => { el("searchInput").value = gtin; runSearch(gtin); };
+        box.appendChild(btn);
+      });
+    }
+
+    function runSearch(query) {
+      const q = String(query || "").trim().toLowerCase();
+      if (!q) {
+        el("resultCard").style.display = "none";
+        return;
+      }
+      const exact = inventory.find(x => x.gtin.toLowerCase() === q);
+      const matches = inventory.filter(x =>
+        x.gtin.toLowerCase().includes(q) ||
+        x.denominacion.toLowerCase().includes(q) ||
+        x.talla.toLowerCase().includes(q)
+      );
+      if (exact) {
+        showProduct(exact, matches);
+        pushHistory(exact.gtin);
+        el("statusText").textContent = `Encontrado GTIN ${exact.gtin}.`;
+      } else if (matches.length > 0) {
+        showProduct(matches[0], matches);
+        el("statusText").textContent = `${matches.length} coincidencias encontradas.`;
+      } else {
+        el("resultCard").style.display = "none";
+        el("statusText").textContent = `Sin resultados para "${query}".`;
+      }
+    }
+
+    async function startScanner() {
+      if (isScanning) return;
+      showError("");
+      el("reader").style.display = "block";
+      scanner = new Html5Qrcode("reader");
+      try {
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 250, height: 140 } },
+          (decodedText) => {
+            beep();
+            el("searchInput").value = decodedText;
+            runSearch(decodedText);
+            stopScanner();
+          },
+          () => {}
+        );
+        isScanning = true;
+        el("btnScan").style.display = "none";
+        el("btnStopScan").style.display = "inline-block";
+      } catch (err) {
+        el("reader").style.display = "none";
+        showError("No se pudo acceder a la cámara. Verifica HTTPS, permisos del navegador o que la página no esté bloqueada dentro de un iframe.");
+      }
+    }
+
+    async function stopScanner() {
+      if (!scanner || !isScanning) return;
+      try { await scanner.stop(); await scanner.clear(); } catch (_) {}
+      isScanning = false;
+      el("reader").style.display = "none";
+      el("btnScan").style.display = "inline-block";
+      el("btnStopScan").style.display = "none";
+    }
+
+    el("searchInput").addEventListener("input", (e) => runSearch(e.target.value));
+    el("btnClear").addEventListener("click", () => {
+      el("searchInput").value = "";
+      el("resultCard").style.display = "none";
+      el("searchInput").focus();
+    });
+    el("btnRefresh").addEventListener("click", () => fetchInventory(true));
+    el("btnScan").addEventListener("click", startScanner);
+    el("btnStopScan").addEventListener("click", stopScanner);
+
+    const dialog = el("settingsDialog");
+    el("btnSettings").addEventListener("click", () => {
+      el("scriptUrlInput").value = getScriptUrl();
+      dialog.showModal();
+    });
+    el("btnCloseDialog").addEventListener("click", () => dialog.close());
+    el("btnSaveUrl").addEventListener("click", async () => {
+      const val = el("scriptUrlInput").value.trim();
+      if (val) localStorage.setItem(STORAGE_URL_KEY, val);
+      else localStorage.removeItem(STORAGE_URL_KEY);
+      dialog.close();
+      await fetchInventory(true);
+    });
+    el("btnDemo").addEventListener("click", () => {
+      inventory = SAMPLE_ITEMS;
+      renderInventoryMeta("Demo", inventory.length, "ejemplo");
+      dialog.close();
+    });
+
+    renderHistory();
+    loadCache();
+    fetchInventory(false);
+  </script>
+</body>
+</html>
