@@ -97,7 +97,7 @@
     .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
     .filter-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1fr 1fr 1fr;
       gap: 10px;
       margin-bottom: 10px;
     }
@@ -359,6 +359,12 @@
               <option value="">Selecciona talla...</option>
             </select>
           </div>
+          <div class="field-group">
+            <label for="selectLargo">Largo (opcional)</label>
+            <select id="selectLargo" disabled>
+              <option value="">Todos los largos</option>
+            </select>
+          </div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="primary" id="btnFilterSearch" type="button">Buscar modelos</button>
@@ -413,7 +419,7 @@
 
   <script>
     const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz25eIpkryDdTE8koljs9RPDXm4dEXDwYqX3aGmZ74op2B0t8p3Hs7Ww2JRV8MsITk9fA/exec";
-    const STORAGE_CACHE_KEY = "inv_db_cache_v5";
+    const STORAGE_CACHE_KEY = "inv_db_cache_v6";
     const STORAGE_HIST_KEY = "inv_history_v1";
     const MIN_QUERY_LENGTH = 5;
 
@@ -449,12 +455,49 @@
       } catch (_) {}
     }
 
+    function extractLargo(articulo, talla) {
+      const art = String(articulo || "").trim();
+      if (!art) return "";
+      const t = String(talla || "").trim();
+      if (t) {
+        const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const afterSize = art.match(new RegExp("(?:^|[\s\-_/x×])" + escaped + "[\s\-_/x×]+([0-9]{2,3})(?:$|[\s\-_/x×])", "i"));
+        if (afterSize && afterSize[1]) return afterSize[1];
+      }
+      const pairMatch = art.match(/\b([0-9]{2,3})\s*[-/x×]\s*([0-9]{2,3})\b/i);
+      if (pairMatch && pairMatch[2]) return pairMatch[2];
+      return "";
+    }
+
+    function formatTallaConLargo(talla, largo) {
+      const t = String(talla || "").trim();
+      const l = String(largo || "").trim();
+      if (!t) return l ? `—-${l}` : "—";
+      if (!l) return t;
+      if (new RegExp(`(^|[-/x×\s])${l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i").test(t)) {
+        return t;
+      }
+      return `${t}-${l}`;
+    }
+
+    function formatDescripcionConLargo(descripcion, talla, largo) {
+      const desc = String(descripcion || "").trim() || "Sin descripción";
+      const tallaFull = formatTallaConLargo(talla, largo);
+      if (!largo || desc.includes(tallaFull)) return desc;
+      return `${desc} · Talla ${tallaFull}`;
+    }
+
     function normalizeItem(raw) {
+      const articulo = String(raw.articulo ?? raw["Artículo"] ?? raw["Articulo"] ?? "").trim();
+      const talla = String(raw.talla ?? raw["Talla"] ?? "").trim();
+      const largo = extractLargo(articulo, talla);
       return {
         gtin: String(raw.gtin ?? raw.codigo_gtin ?? raw["Código GTIN"] ?? "").trim(),
         modelo: String(raw.modelo ?? raw.generico ?? raw["Genérico"] ?? raw["Generico"] ?? "").trim(),
+        articulo,
+        largo,
         descripcion: String(raw.descripcion ?? raw.denominacion ?? raw["Denominación"] ?? raw["Denominacion"] ?? "").trim(),
-        talla: String(raw.talla ?? raw["Talla"] ?? "").trim(),
+        talla,
         genero: String(raw.genero ?? raw["Género"] ?? raw["Genero"] ?? "").trim(),
         tipo: String(raw.linea ?? raw.tipo ?? raw["Línea"] ?? raw["Linea"] ?? "").trim(),
         stock: Number(raw.stock ?? raw.stock_tienda ?? raw["Stock Tienda"] ?? 0)
@@ -500,6 +543,43 @@
         sizeSel.value = prevSize;
       } else {
         sizeSel.value = "";
+      }
+      populateLargoOptions(selectedGender, sizeSel.value);
+    }
+
+    function populateLargoOptions(selectedGender, selectedSize) {
+      const largoSel = el("selectLargo");
+      const prevLargo = largoSel.value;
+
+      if (!selectedGender || !selectedSize) {
+        largoSel.innerHTML = `<option value="">Todos los largos</option>`;
+        largoSel.value = "";
+        largoSel.disabled = true;
+        return;
+      }
+
+      const filtered = inventory.filter(x =>
+        x.genero.toLowerCase() === selectedGender.toLowerCase() &&
+        x.talla.toLowerCase() === selectedSize.toLowerCase() &&
+        x.stock > 0 &&
+        x.largo
+      );
+      const largos = [...new Set(filtered.map(x => x.largo))]
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+
+      largoSel.disabled = largos.length === 0;
+      largoSel.innerHTML = `<option value="">${largos.length ? "Todos los largos" : "Sin largos"}</option>`;
+      largos.forEach(l => {
+        const opt = document.createElement("option");
+        opt.value = l;
+        opt.textContent = l;
+        largoSel.appendChild(opt);
+      });
+
+      if (largos.includes(prevLargo)) {
+        largoSel.value = prevLargo;
+      } else {
+        largoSel.value = "";
       }
     }
 
@@ -592,9 +672,10 @@
       modeloEl.classList.toggle("clickable", hasModelo);
       modeloEl.title = hasModelo ? "Ver todas las tallas disponibles de este modelo" : "";
       modeloEl.onclick = hasModelo ? () => showAllSizesForModelo(item.modelo) : null;
-      el("resDenom").textContent = item.descripcion || "Sin descripción";
-      el("resGtin").textContent = `GTIN: ${item.gtin}`;
-      el("resSize").textContent = `Talla: ${item.talla || "—"}`;
+      const tallaDisplay = formatTallaConLargo(item.talla, item.largo);
+      el("resDenom").textContent = formatDescripcionConLargo(item.descripcion, item.talla, item.largo);
+      el("resGtin").textContent = `GTIN: ${item.gtin}${item.articulo ? ` · Art: ${item.articulo}` : ""}`;
+      el("resSize").textContent = `Talla: ${tallaDisplay}`;
       const tEl = el("resType");
       if (item.tipo) {
         tEl.style.display = "inline-block";
@@ -830,10 +911,10 @@
         div.innerHTML = `
           <div>
             <div class="model-title-row">
-              <strong>Talla: ${m.talla || "—"}</strong>
+              <strong>Talla: ${formatTallaConLargo(m.talla, m.largo)}</strong>
               ${mTypeBadge}
             </div>
-            <div class="gtin">GTIN: ${m.gtin} · ${m.descripcion || "Sin descripción"}</div>
+            <div class="gtin">GTIN: ${m.gtin} · ${formatDescripcionConLargo(m.descripcion, m.talla, m.largo)}</div>
           </div>
           <span class="${stockBadgeClass(m.stock)}">${m.stock}</span>
         `;
@@ -935,6 +1016,7 @@
     function runFilterSearch() {
       const gender = el("selectGender").value.trim();
       const size = el("selectSize").value.trim();
+      const largo = el("selectLargo").value.trim();
       const warn = el("filterWarn");
 
       if (!gender || !size) {
@@ -948,17 +1030,19 @@
       const matches = inventory.filter(x =>
         x.genero.toLowerCase() === gender.toLowerCase() &&
         x.talla.toLowerCase() === size.toLowerCase() &&
+        (!largo || String(x.largo || "").toLowerCase() === largo.toLowerCase()) &&
         x.stock > 0
       );
 
+      const tallaLabel = largo ? `${size}-${largo}` : size;
       if (matches.length === 0) {
         clearResults();
-        el("statusText").textContent = `Sin modelos encontrados para ${gender} en talla ${size}.`;
+        el("statusText").textContent = `Sin modelos encontrados para ${gender} en talla ${tallaLabel}.`;
         return;
       }
 
       const groups = groupByModelo(matches);
-      renderModelSummary(groups, `${gender} · Talla ${size}`, { highlightType: true });
+      renderModelSummary(groups, `${gender} · Talla ${tallaLabel}`, { highlightType: true });
     }
 
     function switchMode(mode) {
@@ -1021,7 +1105,10 @@
       el("filterWarn").style.display = "none";
       populateSizeOptions(el("selectGender").value);
     });
-    el("selectSize").addEventListener("change", () => { el("filterWarn").style.display = "none"; });
+    el("selectSize").addEventListener("change", () => {
+      el("filterWarn").style.display = "none";
+      populateLargoOptions(el("selectGender").value, el("selectSize").value);
+    });
     el("btnFilterClear").addEventListener("click", () => {
       el("selectGender").value = "";
       populateSizeOptions("");
