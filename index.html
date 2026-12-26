@@ -164,6 +164,21 @@
       margin: 0 0 8px;
       font-family: ui-monospace, monospace;
     }
+    .modelo-val.clickable {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      padding: 3px 9px;
+      border-radius: 8px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .modelo-val.clickable:hover {
+      background: #dbeafe;
+      border-color: #93c5fd;
+    }
     .denom { font-size: 1.15rem; font-weight: 700; margin: 0 0 6px; }
     .gtin { font-size: 0.9rem; color: var(--muted); font-family: ui-monospace, monospace; }
     .barcode-box {
@@ -342,6 +357,254 @@
             <label for="selectSize">Talla (obligatorio)</label>
             <select id="selectSize">
               <option value="">Selecciona talla...</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="primary" id="btnFilterSearch" type="button">Buscar modelos</button>
+          <button id="btnFilterClear" type="button">Limpiar filtros</button>
+        </div>
+        <div id="filterWarn" class="warn-inline">Debes seleccionar tanto el género como la talla para continuar.</div>
+      </div>
+
+      <div id="errorBanner" class="error-banner"></div>
+      <div id="statusText" class="status">Listo para buscar o escanear (mínimo 5 caracteres para listar modelos).</div>
+    </section>
+
+    <section class="card" id="resultCard" style="display:none;">
+      <div class="result-main" id="productDetailBox">
+        <div class="result-top">
+          <div style="flex:1; min-width:220px;">
+            <p class="field-label">Modelo</p>
+            <p class="modelo-val" id="resModelo">—</p>
+            <p class="field-label">Descripción</p>
+            <p class="denom" id="resDenom">—</p>
+            <div class="gtin" id="resGtin">GTIN: —</div>
+            <div class="barcode-box" id="barcodeBox">
+              <span class="barcode-label" id="barcodeFormatLabel">Código de barras</span>
+              <svg id="barcodeSvg"></svg>
+              <span class="barcode-note" id="barcodeNote"></span>
+            </div>
+          </div>
+          <div class="badges">
+            <span class="badge badge-type" id="resType" style="display:none;">—</span>
+            <span class="badge badge-gender" id="resGender" style="display:none;">—</span>
+            <span class="badge badge-size" id="resSize">Talla: —</span>
+            <span class="badge" id="resStock">Stock: 0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-bar" id="matchesBar" style="display:none;">
+        <div id="matchesHeader" class="matches-header"></div>
+        <button id="btnBackModels" class="back-btn" style="display:none;">← Ver modelos</button>
+      </div>
+      <div id="matchesBox" class="matches"></div>
+    </section>
+
+    <section class="card">
+      <div class="history-header">
+        <strong>Consultas recientes</strong>
+        <button id="btnClearHistory" class="btn-clear-hist" type="button" style="display:none;">Limpiar</button>
+      </div>
+      <div id="historyBox" class="history-list"></div>
+    </section>
+  </div>
+
+  <script>
+    const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz25eIpkryDdTE8koljs9RPDXm4dEXDwYqX3aGmZ74op2B0t8p3Hs7Ww2JRV8MsITk9fA/exec";
+    const STORAGE_CACHE_KEY = "inv_db_cache_v5";
+    const STORAGE_HIST_KEY = "inv_history_v1";
+    const MIN_QUERY_LENGTH = 5;
+
+    let inventory = [];
+    let scanner = null;
+    let isScanning = false;
+    let lastModelGroups = null;
+    let lastSearchQuery = "";
+    let lastWasGenderSizeFilter = false;
+
+    const el = (id) => document.getElementById(id);
+
+    function showError(msg) {
+      const box = el("errorBanner");
+      if (!msg) {
+        box.style.display = "none";
+        box.textContent = "";
+        return;
+      }
+      box.style.display = "block";
+      box.textContent = msg;
+    }
+
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = 880;
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 110);
+      } catch (_) {}
+    }
+
+    function normalizeItem(raw) {
+      return {
+        gtin: String(raw.gtin ?? raw.codigo_gtin ?? raw["Código GTIN"] ?? "").trim(),
+        modelo: String(raw.modelo ?? raw.generico ?? raw["Genérico"] ?? raw["Generico"] ?? "").trim(),
+        descripcion: String(raw.descripcion ?? raw.denominacion ?? raw["Denominación"] ?? raw["Denominacion"] ?? "").trim(),
+        talla: String(raw.talla ?? raw["Talla"] ?? "").trim(),
+        genero: String(raw.genero ?? raw["Género"] ?? raw["Genero"] ?? "").trim(),
+        tipo: String(raw.linea ?? raw.tipo ?? raw["Línea"] ?? raw["Linea"] ?? "").trim(),
+        stock: Number(raw.stock ?? raw.stock_tienda ?? raw["Stock Tienda"] ?? 0)
+      };
+    }
+
+    function isBolsa(item) {
+      const text = `${item.descripcion} ${item.modelo} ${item.genero}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      return text.includes("bolsa");
+    }
+
+    function populateSizeOptions(selectedGender) {
+      const sizeSel = el("selectSize");
+      const prevSize = sizeSel.value;
+
+      if (!selectedGender) {
+        sizeSel.innerHTML = `<option value="">Primero selecciona género...</option>`;
+        sizeSel.value = "";
+        sizeSel.disabled = true;
+        return;
+      }
+
+      const filtered = inventory.filter(x =>
+        x.genero.toLowerCase() === selectedGender.toLowerCase() &&
+        x.stock > 0
+      );
+      const sizes = [...new Set(filtered.map(x => x.talla).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+
+      sizeSel.disabled = false;
+      sizeSel.innerHTML = `<option value="">Selecciona talla...</option>`;
+      sizes.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s;
+        opt.textContent = s;
+        sizeSel.appendChild(opt);
+      });
+
+      if (sizes.includes(prevSize)) {
+        sizeSel.value = prevSize;
+      } else {
+        sizeSel.value = "";
+      }
+    }
+
+    function populateFilterOptions() {
+      const genderSel = el("selectGender");
+      const prevGender = genderSel.value;
+
+      const genders = [...new Set(inventory.map(x => x.genero).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }));
+
+      genderSel.innerHTML = `<option value="">Selecciona género...</option>`;
+      genders.forEach(g => {
+        const opt = document.createElement("option");
+        opt.value = g;
+        opt.textContent = g;
+        genderSel.appendChild(opt);
+      });
+
+      if (genders.includes(prevGender)) {
+        genderSel.value = prevGender;
+      } else {
+        genderSel.value = "";
+      }
+
+      populateSizeOptions(genderSel.value);
+    }
+
+    function renderInventoryMeta(updatedAt, count, sourceLabel) {
+      el("metaStatus").textContent = `${count} SKUs · Actualizado: ${updatedAt || "—"} (${sourceLabel})`;
+    }
+
+    function saveCache(items, updatedAt) {
+      localStorage.setItem(STORAGE_CACHE_KEY, JSON.stringify({ items, updatedAt }));
+    }
+
+    function loadCache() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_CACHE_KEY) || "null");
+        if (raw && Array.isArray(raw.items)) {
+          inventory = raw.items.map(normalizeItem).filter(x => x.gtin && !isBolsa(x));
+          populateFilterOptions();
+          renderInventoryMeta(raw.updatedAt, inventory.length, "caché");
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    async function fetchInventory() {
+      const url = DEFAULT_APPS_SCRIPT_URL;
+      showError("");
+      el("statusText").textContent = "Sincronizando inventario desde Google Sheets...";
+      try {
+        const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const items = (data.items || []).map(normalizeItem).filter(x => x.gtin && !isBolsa(x));
+        inventory = items;
+        populateFilterOptions();
+        const updatedAt = data.updatedAt || new Date().toLocaleString();
+        saveCache(items, updatedAt);
+        renderInventoryMeta(updatedAt, items.length, "en línea");
+        el("statusText").textContent = `Inventario sincronizado (${items.length} productos).`;
+      } catch (err) {
+        const hadCache = loadCache();
+        showError(`No se pudo actualizar desde Apps Script (${err.message}). ${hadCache ? "Usando última caché guardada." : "Verifica que el acceso sea 'Cualquier persona' o abre fuera de un iframe restringido."}`);
+      }
+    }
+
+    function stockBadgeClass(stock) {
+      if (stock <= 0) return "badge stock-zero";
+      if (stock < 5) return "badge stock-warn";
+      return "badge stock-ok";
+    }
+
+    function clearResults() {
+      el("resultCard").style.display = "none";
+      el("productDetailBox").style.display = "none";
+      el("matchesBar").style.display = "none";
+      el("btnBackModels").style.display = "none";
+      el("matchesBox").innerHTML = "";
+    }
+
+    function renderProductCard(item) {
+      el("resultCard").style.display = "block";
+      el("productDetailBox").style.display = "flex";
+      const modeloEl = el("resModelo");
+      const hasModelo = Boolean(item.modelo);
+      modeloEl.textContent = hasModelo ? `${item.modelo} ↗` : "—";
+      modeloEl.classList.toggle("clickable", hasModelo);
+      modeloEl.title = hasModelo ? "Ver todas las tallas disponibles de este modelo" : "";
+      modeloEl.onclick = hasModelo ? () => showAllSizesForModelo(item.modelo) : null;
+      el("resDenom").textContent = item.descripcion || "Sin descripción";
+      el("resGtin").textContent = `GTIN: ${item.gtin}`;
+      el("resSize").textContent = `Talla: ${item.talla || "—"}`;
+      const tEl = el("resType");
+      if (item.tipo) {
+        tEl.style.display = "inline-block";
+        tEl.textContent = `Tipo: ${item.tipo}`;
+      } else {
+        tEl.style.display = "none";
+      }
+      const gEl = el("resGender");
+      if (item.genero) {
+  >Selecciona talla...</option>
             </select>
           </div>
         </div>
