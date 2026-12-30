@@ -487,6 +487,30 @@
       return `${desc} · Talla ${tallaFull}`;
     }
 
+    function isShortItem(item) {
+      const text = `${item.descripcion || ""} ${item.tipo || ""} ${item.articulo || ""} ${item.modelo || ""}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      return /\bshorts?\b/.test(text);
+    }
+
+    function getLargoFilterKey(item) {
+      const l = String(item.largo || "").trim();
+      const shortTag = isShortItem(item) ? "SHORT" : "";
+      if (l && shortTag) return `${l}|SHORT`;
+      if (shortTag) return "SHORT";
+      return l;
+    }
+
+    function getLargoDisplayLabel(item) {
+      const l = String(item.largo || "").trim();
+      const shortFlag = isShortItem(item);
+      if (l && shortFlag) return `${l} (Short)`;
+      if (shortFlag) return "Short";
+      return l;
+    }
+
     function normalizeItem(raw) {
       const articulo = String(raw.articulo ?? raw["Artículo"] ?? raw["Articulo"] ?? "").trim();
       const talla = String(raw.talla ?? raw["Talla"] ?? "").trim();
@@ -561,22 +585,29 @@
       const filtered = inventory.filter(x =>
         x.genero.toLowerCase() === selectedGender.toLowerCase() &&
         x.talla.toLowerCase() === selectedSize.toLowerCase() &&
-        x.stock > 0 &&
-        x.largo
+        x.stock > 0
       );
-      const largos = [...new Set(filtered.map(x => x.largo))]
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+      const optionsMap = new Map();
+      filtered.forEach(x => {
+        const key = getLargoFilterKey(x);
+        const label = getLargoDisplayLabel(x);
+        if (key && label && !optionsMap.has(key)) {
+          optionsMap.set(key, label);
+        }
+      });
+      const largos = Array.from(optionsMap.entries())
+        .sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true, sensitivity: "base" }));
 
       largoSel.disabled = largos.length === 0;
       largoSel.innerHTML = `<option value="">${largos.length ? "Todos los largos" : "Sin largos"}</option>`;
-      largos.forEach(l => {
+      largos.forEach(([key, label]) => {
         const opt = document.createElement("option");
-        opt.value = l;
-        opt.textContent = l;
+        opt.value = key;
+        opt.textContent = label;
         largoSel.appendChild(opt);
       });
 
-      if (largos.includes(prevLargo)) {
+      if (optionsMap.has(prevLargo)) {
         largoSel.value = prevLargo;
       } else {
         largoSel.value = "";
@@ -1030,11 +1061,12 @@
       const matches = inventory.filter(x =>
         x.genero.toLowerCase() === gender.toLowerCase() &&
         x.talla.toLowerCase() === size.toLowerCase() &&
-        (!largo || String(x.largo || "").toLowerCase() === largo.toLowerCase()) &&
+        (!largo || getLargoFilterKey(x).toLowerCase() === largo.toLowerCase()) &&
         x.stock > 0
       );
 
-      const tallaLabel = largo ? `${size}-${largo}` : size;
+      const largoOptionText = largo ? (el("selectLargo").selectedOptions[0]?.textContent || largo) : "";
+      const tallaLabel = largoOptionText ? `${size} · ${largoOptionText}` : size;
       if (matches.length === 0) {
         clearResults();
         el("statusText").textContent = `Sin modelos encontrados para ${gender} en talla ${tallaLabel}.`;
