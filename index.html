@@ -488,11 +488,11 @@
     }
 
     function isShortItem(item) {
-      const text = `${item.descripcion || ""} ${item.tipo || ""} ${item.articulo || ""} ${item.modelo || ""}`
+      const desc = String(item.descripcion || "")
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "");
-      return /\bshorts?\b/.test(text);
+      return /shorts?/.test(desc);
     }
 
     function getLargoFilterKey(item) {
