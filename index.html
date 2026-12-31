@@ -492,23 +492,18 @@
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "");
-      return /shorts?/.test(desc);
+      const l = String(item.largo || "").trim();
+      return /shorts?/.test(desc) || l === "10" || l === "12";
     }
 
     function getLargoFilterKey(item) {
-      const l = String(item.largo || "").trim();
-      const shortTag = isShortItem(item) ? "SHORT" : "";
-      if (l && shortTag) return `${l}|SHORT`;
-      if (shortTag) return "SHORT";
-      return l;
+      if (isShortItem(item)) return "SHORT";
+      return String(item.largo || "").trim();
     }
 
     function getLargoDisplayLabel(item) {
-      const l = String(item.largo || "").trim();
-      const shortFlag = isShortItem(item);
-      if (l && shortFlag) return `${l} (Short)`;
-      if (shortFlag) return "Short";
-      return l;
+      if (isShortItem(item)) return "Short";
+      return String(item.largo || "").trim();
     }
 
     function normalizeItem(raw) {
