@@ -232,6 +232,17 @@
       font-size: 0.92rem;
       padding: 6px 12px;
     }
+    .promo-3x2-note {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #9a3412;
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      border-radius: 8px;
+      padding: 6px 10px;
+      margin: 4px 0 8px;
+      display: none;
+    }
     .section-bar {
       display: flex;
       justify-content: space-between;
@@ -409,6 +420,7 @@
               <span class="badge badge-price" id="resPrice" style="display:none;">—</span>
               <span class="badge badge-promo" id="resPromo" style="display:none;">—</span>
             </div>
+            <div class="promo-3x2-note" id="res3x2Note"></div>
             <div class="gtin" id="resGtin">GTIN: —</div>
             <div class="barcode-box" id="barcodeBox">
               <span class="barcode-label" id="barcodeFormatLabel">Código de barras</span>
@@ -540,6 +552,19 @@
         return "$" + Math.round(num).toLocaleString("es-CL");
       }
       return s;
+    }
+
+    function parsePrecioNumero(rawVal) {
+      if (rawVal === null || rawVal === undefined) return 0;
+      const s = String(rawVal).replace(/[^0-9.,-]/g, "").trim();
+      if (!s) return 0;
+      const cleaned = s.replace(/\./g, "").replace(",", ".");
+      const num = Number(cleaned);
+      return (!Number.isNaN(num) && Number.isFinite(num) && num > 0) ? num : 0;
+    }
+
+    function isPromo3x2(promocion) {
+      return /3\s*x\s*2/i.test(String(promocion || ""));
     }
 
     function normalizeItem(raw) {
@@ -754,6 +779,18 @@
         promoEl.style.display = "none";
       }
       pricePromoRow.style.display = (item.precio || item.promocion) ? "flex" : "none";
+      const note3x2El = el("res3x2Note");
+      if (isPromo3x2(item.promocion)) {
+        const baseNum = parsePrecioNumero(item.precio);
+        const desc20Text = baseNum > 0
+          ? ` — Valor c/20%: $${Math.round(baseNum * 0.8).toLocaleString("es-CL")}`
+          : "";
+        note3x2El.textContent = `20% Descuento por 1 o 2 unidades${desc20Text}`;
+        note3x2El.style.display = "block";
+      } else {
+        note3x2El.textContent = "";
+        note3x2El.style.display = "none";
+      }
       el("resGtin").textContent = `GTIN: ${item.gtin}${item.articulo ? ` · Art: ${item.articulo}` : ""}`;
       el("resSize").textContent = `Talla: ${tallaDisplay}`;
       const tEl = el("resType");
