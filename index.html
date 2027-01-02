@@ -212,6 +212,26 @@
     .stock-ok { background: var(--ok-bg); color: var(--ok-text); }
     .stock-warn { background: var(--warn-bg); color: var(--warn-text); }
     .stock-zero { background: var(--zero-bg); color: var(--zero-text); }
+    .price-promo-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin: 6px 0 8px;
+    }
+    .badge-price {
+      background: #111827;
+      color: #ffffff;
+      font-size: 1.05rem;
+      padding: 6px 13px;
+    }
+    .badge-promo {
+      background: #ffedd5;
+      color: #9a3412;
+      border: 1px solid #fdba74;
+      font-size: 0.92rem;
+      padding: 6px 12px;
+    }
     .section-bar {
       display: flex;
       justify-content: space-between;
@@ -385,6 +405,10 @@
             <p class="modelo-val" id="resModelo">—</p>
             <p class="field-label">Descripción</p>
             <p class="denom" id="resDenom">—</p>
+            <div class="price-promo-row" id="resPricePromoRow" style="display:none;">
+              <span class="badge badge-price" id="resPrice" style="display:none;">—</span>
+              <span class="badge badge-promo" id="resPromo" style="display:none;">—</span>
+            </div>
             <div class="gtin" id="resGtin">GTIN: —</div>
             <div class="barcode-box" id="barcodeBox">
               <span class="barcode-label" id="barcodeFormatLabel">Código de barras</span>
@@ -419,7 +443,7 @@
 
   <script>
     const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz25eIpkryDdTE8koljs9RPDXm4dEXDwYqX3aGmZ74op2B0t8p3Hs7Ww2JRV8MsITk9fA/exec";
-    const STORAGE_CACHE_KEY = "inv_db_cache_v6";
+    const STORAGE_CACHE_KEY = "inv_db_cache_v7";
     const STORAGE_HIST_KEY = "inv_history_v1";
     const MIN_QUERY_LENGTH = 5;
 
@@ -506,6 +530,18 @@
       return String(item.largo || "").trim();
     }
 
+    function formatPrecio(rawVal) {
+      if (rawVal === null || rawVal === undefined) return "";
+      const s = String(rawVal).trim();
+      if (!s) return "";
+      if (s.startsWith("$")) return s;
+      const num = Number(s.replace(/\./g, "").replace(",", "."));
+      if (!Number.isNaN(num) && Number.isFinite(num) && num > 0) {
+        return "$" + Math.round(num).toLocaleString("es-CL");
+      }
+      return s;
+    }
+
     function normalizeItem(raw) {
       const articulo = String(raw.articulo ?? raw["Artículo"] ?? raw["Articulo"] ?? "").trim();
       const talla = String(raw.talla ?? raw["Talla"] ?? "").trim();
@@ -519,7 +555,9 @@
         talla,
         genero: String(raw.genero ?? raw["Género"] ?? raw["Genero"] ?? "").trim(),
         tipo: String(raw.linea ?? raw.tipo ?? raw["Línea"] ?? raw["Linea"] ?? "").trim(),
-        stock: Number(raw.stock ?? raw.stock_tienda ?? raw["Stock Tienda"] ?? 0)
+        stock: Number(raw.stock ?? raw.stock_tienda ?? raw["Stock Tienda"] ?? 0),
+        precio: formatPrecio(raw.precio ?? raw.precios ?? raw["Precios"] ?? raw["Precio"] ?? ""),
+        promocion: String(raw.promocion ?? raw.promoción ?? raw["Promoción"] ?? raw["Promocion"] ?? "").trim()
       };
     }
 
@@ -700,6 +738,22 @@
       modeloEl.onclick = hasModelo ? () => showAllSizesForModelo(item.modelo) : null;
       const tallaDisplay = formatTallaConLargo(item.talla, item.largo);
       el("resDenom").textContent = formatDescripcionConLargo(item.descripcion, item.talla, item.largo);
+      const priceEl = el("resPrice");
+      const promoEl = el("resPromo");
+      const pricePromoRow = el("resPricePromoRow");
+      if (item.precio) {
+        priceEl.style.display = "inline-block";
+        priceEl.textContent = `Valor: ${item.precio}`;
+      } else {
+        priceEl.style.display = "none";
+      }
+      if (item.promocion) {
+        promoEl.style.display = "inline-block";
+        promoEl.textContent = `Promo: ${item.promocion}`;
+      } else {
+        promoEl.style.display = "none";
+      }
+      pricePromoRow.style.display = (item.precio || item.promocion) ? "flex" : "none";
       el("resGtin").textContent = `GTIN: ${item.gtin}${item.articulo ? ` · Art: ${item.articulo}` : ""}`;
       el("resSize").textContent = `Talla: ${tallaDisplay}`;
       const tEl = el("resType");
