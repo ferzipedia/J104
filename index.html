@@ -417,7 +417,6 @@
             <p class="field-label">Descripción</p>
             <p class="denom" id="resDenom">—</p>
             <div class="price-promo-row" id="resPricePromoRow" style="display:none;">
-              <span class="badge badge-price" id="resPrice" style="display:none;">—</span>
               <span class="badge badge-promo" id="resPromo" style="display:none;">—</span>
             </div>
             <div class="promo-3x2-note" id="res3x2Note"></div>
@@ -763,29 +762,19 @@
       modeloEl.onclick = hasModelo ? () => showAllSizesForModelo(item.modelo) : null;
       const tallaDisplay = formatTallaConLargo(item.talla, item.largo);
       el("resDenom").textContent = formatDescripcionConLargo(item.descripcion, item.talla, item.largo);
-      const priceEl = el("resPrice");
       const promoEl = el("resPromo");
       const pricePromoRow = el("resPricePromoRow");
-      if (item.precio) {
-        priceEl.style.display = "inline-block";
-        priceEl.textContent = `Valor: ${item.precio}`;
-      } else {
-        priceEl.style.display = "none";
-      }
       if (item.promocion) {
         promoEl.style.display = "inline-block";
         promoEl.textContent = `Promo: ${item.promocion}`;
+        pricePromoRow.style.display = "flex";
       } else {
         promoEl.style.display = "none";
+        pricePromoRow.style.display = "none";
       }
-      pricePromoRow.style.display = (item.precio || item.promocion) ? "flex" : "none";
       const note3x2El = el("res3x2Note");
       if (isPromo3x2(item.promocion)) {
-        const baseNum = parsePrecioNumero(item.precio);
-        const desc20Text = baseNum > 0
-          ? ` — Valor c/20%: $${Math.round(baseNum * 0.8).toLocaleString("es-CL")}`
-          : "";
-        note3x2El.textContent = `20% Descuento por 1 o 2 unidades${desc20Text}`;
+        note3x2El.textContent = "20% Descuento por 1 o 2 unidades";
         note3x2El.style.display = "block";
       } else {
         note3x2El.textContent = "";
